@@ -27,6 +27,9 @@ router.put('/user/:orderID/status', orderController.updateOrderStatus);
 
 // Admin order routes
 
+// Admin: place order on behalf of a user (rest of order flow stays identical)
+router.post('/admin/:uid/place-order', orderController.adminPlaceOrder);
+
 // Get order statistics (must come before /admin/:orderID routes)
 router.get('/admin/statistics', async (req, res) => {
     try {

@@ -2,10 +2,17 @@ const cartModel = require('../models/cartModel');
 const orderModel = require('../models/orderModel');
 const productModel = require('../models/productModel');
 
+const resolveTargetUid = (req) => {
+    if (req.isAdminCartAction) {
+        return req.params?.uid;
+    }
+    return req.user?.uid || req.params?.uid;
+};
+
 // Get current user's cart
 const getCart = async (req, res) => {
     try {
-        const uid = req.user?.uid || req.params?.uid;
+        const uid = resolveTargetUid(req);
         if (!uid) {
             return res.status(401).json({ success: false, message: 'Unauthorized: missing uid' });
         }
@@ -38,7 +45,7 @@ const validateQuantity = async (productID, totalQuantity) => {
 // Add item to cart (incremental)
 const addToCart = async (req, res) => {
     try {
-        const uid = req.user?.uid || req.params?.uid;
+        const uid = resolveTargetUid(req);
         if (!uid) {
             return res.status(401).json({ success: false, message: 'Unauthorized: missing uid' });
         }
@@ -76,7 +83,7 @@ const addToCart = async (req, res) => {
 // Update cart item quantities (set)
 const updateCartItem = async (req, res) => {
     try {
-        const uid = req.user?.uid || req.params?.uid;
+        const uid = resolveTargetUid(req);
         const { productID } = req.params;
         if (!uid) {
             return res.status(401).json({ success: false, message: 'Unauthorized: missing uid' });
@@ -106,7 +113,7 @@ const updateCartItem = async (req, res) => {
 // Remove item
 const removeCartItem = async (req, res) => {
     try {
-        const uid = req.user?.uid || req.params?.uid;
+        const uid = resolveTargetUid(req);
         const { productID } = req.params;
         if (!uid) {
             return res.status(401).json({ success: false, message: 'Unauthorized: missing uid' });
@@ -123,7 +130,7 @@ const removeCartItem = async (req, res) => {
 // Clear cart
 const clearCart = async (req, res) => {
     try {
-        const uid = req.user?.uid || req.params?.uid;
+        const uid = resolveTargetUid(req);
         if (!uid) {
             return res.status(401).json({ success: false, message: 'Unauthorized: missing uid' });
         }
@@ -137,7 +144,7 @@ const clearCart = async (req, res) => {
 // Checkout: create order from cart and optionally clear
 const checkout = async (req, res) => {
     try {
-        const uid = req.user?.uid || req.params?.uid;
+        const uid = resolveTargetUid(req);
         if (!uid) {
             return res.status(401).json({ success: false, message: 'Unauthorized: missing uid' });
         }

@@ -3,6 +3,88 @@ const cartModel = require('../models/cartModel');
 const { verifyAdminAccessToken } = require('../middleware/adminAuthMiddleware');
 const smsService = require('../services/smsService');
 
+// Shared order placement helper for both user self-checkout and admin-assisted placement
+const placeOrderForUser = async (uid, body) => {
+    // Accept items from body; if not provided, fallback to cart
+    let items = Array.isArray(body?.items) ? body.items : null;
+    const shouldClear = body?.clear !== false; // default true
+
+    if (!items) {
+        const cart = await cartModel.getCartByUser(uid);
+        items = cart.items || [];
+    }
+
+    if (!items || items.length === 0) {
+        const err = new Error('No items to place order');
+        err.statusCode = 400;
+        throw err;
+    }
+
+    // Extract order details from request body
+    const { address, paymentMode, couponCode, customerComment, themeCategory, affiliate_link_id, affiliate_id } = body || {};
+
+    // Validate required fields
+    if (!address) {
+        const err = new Error('Delivery address is required');
+        err.statusCode = 400;
+        throw err;
+    }
+
+    if (!paymentMode) {
+        const err = new Error('Payment mode is required');
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const orderData = {
+        uid,
+        items,
+        address,
+        paymentMode,
+        couponCode: couponCode || null,
+        customerComment: customerComment || null,
+        themeCategory: themeCategory || null
+    };
+
+    const { orderID } = await orderModel.createOrderFromCart(orderData);
+
+    // Process affiliate commission if present
+    console.log('[placeOrder] Affiliate data received:', { affiliate_link_id, affiliate_id, uid });
+    if (affiliate_id) {
+        try {
+            const affiliateModel = require('../models/affiliateModel');
+
+            // 1. Record the attribution for analytics
+            // Check for self referral first
+            const db = require('../utils/dbconnect');
+            const aff = await db.query('SELECT uid FROM affiliates WHERE id = ?', [affiliate_id]);
+            if (aff[0].length > 0 && String(aff[0][0].uid) !== String(uid)) {
+                await affiliateModel.createAttribution(uid, affiliate_link_id, affiliate_id);
+
+                // 2. Calculate the order total
+                const orderTotal = await orderModel.calculateOrderTotal(orderID);
+
+                // 3. Get commission settings
+                const settings = await affiliateModel.getGlobalCommissionSettings();
+                const percentage = parseFloat(settings?.commission_percentage || 5);
+                const cap = parseFloat(settings?.commission_cap_amount || 0);
+
+                // 4. Create pending commission
+                await affiliateModel.createCommission(orderID, affiliate_id, affiliate_link_id, orderTotal, percentage, cap);
+            }
+        } catch (err) {
+            console.error('[orderController] Affiliate commission creation error:', err.message);
+            // Do not fail the order placement if affiliate tracking fails
+        }
+    }
+
+    if (shouldClear) {
+        try { await cartModel.clearCart(uid); } catch (_) { }
+    }
+
+    return { orderID, paymentMode };
+};
+
 // POST /:uid/place-order
 // Creates an order from provided items or from the user's cart
 const placeOrder = async (req, res) => {
@@ -14,88 +96,42 @@ const placeOrder = async (req, res) => {
             return res.status(403).json({ success: false, message: 'Forbidden' });
         }
 
-        // Accept items from body; if not provided, fallback to cart
-        let items = Array.isArray(req.body?.items) ? req.body.items : null;
-        const shouldClear = req.body?.clear !== false; // default true
-
-        if (!items) {
-            const cart = await cartModel.getCartByUser(uid);
-            items = cart.items || [];
-        }
-
-        if (!items || items.length === 0) {
-            return res.status(400).json({ success: false, message: 'No items to place order' });
-        }
-
-        // Extract order details from request body
-        const { address, paymentMode, couponCode, customerComment, themeCategory, affiliate_link_id, affiliate_id } = req.body;
-
-        // Validate required fields
-        if (!address) {
-            return res.status(400).json({ success: false, message: 'Delivery address is required' });
-        }
-
-        if (!paymentMode) {
-            return res.status(400).json({ success: false, message: 'Payment mode is required' });
-        }
-
-        const orderData = {
-            uid,
-            items,
-            address,
-            paymentMode,
-            couponCode: couponCode || null,
-            customerComment: customerComment || null,
-            themeCategory: themeCategory || null
-        };
-
-        const { orderID } = await orderModel.createOrderFromCart(orderData);
-
-        // Process affiliate commission if present
-        console.log('[placeOrder] Affiliate data received:', { affiliate_link_id, affiliate_id, uid });
-        if (affiliate_id) {
-            try {
-                const affiliateModel = require('../models/affiliateModel');
-                
-                // 1. Record the attribution for analytics
-                // Check for self referral first
-                const db = require('../utils/dbconnect');
-                const aff = await db.query('SELECT uid FROM affiliates WHERE id = ?', [affiliate_id]);
-                if (aff[0].length > 0 && String(aff[0][0].uid) !== String(uid)) {
-                    await affiliateModel.createAttribution(uid, affiliate_link_id, affiliate_id);
-
-                    // 2. Calculate the order total
-                    const orderTotal = await orderModel.calculateOrderTotal(orderID);
-
-                    // 3. Get commission settings
-                    const settings = await affiliateModel.getGlobalCommissionSettings();
-                    const percentage = parseFloat(settings?.commission_percentage || 5);
-                    const cap = parseFloat(settings?.commission_cap_amount || 0);
-
-                    // 4. Create pending commission
-                    await affiliateModel.createCommission(orderID, affiliate_id, affiliate_link_id, orderTotal, percentage, cap);
-                }
-            } catch (err) {
-                console.error('[orderController] Affiliate commission creation error:', err.message);
-                // Do not fail the order placement if affiliate tracking fails
-            }
-        }
-
-        if (shouldClear) {
-            try { await cartModel.clearCart(uid); } catch (_) { }
-        }
-
+        const result = await placeOrderForUser(uid, req.body);
 
         return res.status(201).json({
             success: true,
             message: 'Order created',
-            data: {
-                orderID,
-                paymentMode: paymentMode
-            }
+            data: result
         });
     } catch (error) {
-        return res.status(500).json({ success: false, message: 'Failed to place order', error: error.message });
+        return res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Failed to place order', error: error.message });
+    }
+};
+
+// POST /admin/:uid/place-order
+// Admin places an order on behalf of a selected/created user
+const adminPlaceOrder = async (req, res) => {
+    try {
+        const { uid } = req.params;
+        if (!uid) {
+            return res.status(400).json({ success: false, message: 'Target user UID is required' });
+        }
+
+        const authModel = require('../models/authModel');
+        const targetUser = await authModel.getUserByUID(uid);
+        if (!targetUser) {
+            return res.status(404).json({ success: false, message: 'Target user not found' });
+        }
+
+        const result = await placeOrderForUser(uid, req.body);
+
+        return res.status(201).json({
+            success: true,
+            message: 'Order created',
+            data: result
+        });
+    } catch (error) {
+        return res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Failed to place order', error: error.message });
     }
 };
 
@@ -546,6 +582,7 @@ const deletePaymentEntry = async (req, res) => {
 
 module.exports = {
     placeOrder,
+    adminPlaceOrder,
     getOrders,
     getDetailedOrders,
     getOrderById,

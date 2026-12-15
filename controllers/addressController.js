@@ -1,9 +1,16 @@
 const addressModel = require('../models/addressModel');
 
+const resolveAddressUserId = (req) => {
+    if (req.isAdminAddressAction) {
+        return req.params?.uid;
+    }
+    return req.user?.uid;
+};
+
 // Create address
 const createAddress = async (req, res) => {
     try {
-        const userID = req.user?.uid;
+        const userID = resolveAddressUserId(req);
         if (!userID) {
             return res.status(401).json({
                 success: false,
@@ -62,7 +69,7 @@ const createAddress = async (req, res) => {
 // Get user addresses
 const getUserAddresses = async (req, res) => {
     try {
-        const userID = req.user?.uid;
+        const userID = resolveAddressUserId(req);
         if (!userID) {
             return res.status(401).json({
                 success: false,
@@ -90,7 +97,7 @@ const getUserAddresses = async (req, res) => {
 const getAddressById = async (req, res) => {
     try {
         const { addressID } = req.params;
-        const userID = req.user?.uid;
+        const userID = resolveAddressUserId(req);
 
         if (!userID) {
             return res.status(401).json({
@@ -134,7 +141,7 @@ const getAddressById = async (req, res) => {
 const updateAddress = async (req, res) => {
     try {
         const { addressID } = req.params;
-        const userID = req.user?.uid;
+        const userID = resolveAddressUserId(req);
 
         if (!userID) {
             return res.status(401).json({
@@ -186,7 +193,7 @@ const updateAddress = async (req, res) => {
 const deleteAddress = async (req, res) => {
     try {
         const { addressID } = req.params;
-        const userID = req.user?.uid;
+        const userID = resolveAddressUserId(req);
 
         if (!userID) {
             return res.status(401).json({
@@ -238,7 +245,7 @@ const deleteAddress = async (req, res) => {
 const setDefaultAddress = async (req, res) => {
     try {
         const { addressID } = req.params;
-        const userID = req.user?.uid;
+        const userID = resolveAddressUserId(req);
 
         if (!userID) {
             return res.status(401).json({
