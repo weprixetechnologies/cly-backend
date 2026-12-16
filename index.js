@@ -117,6 +117,9 @@ trustedLogoModel.ensureTable().catch(err => console.error('❌ Failed to create 
 const leadModel = require('./models/leadModel.js');
 leadModel.ensureTable().catch(err => console.error('❌ Failed to create leads table:', err));
 
+const productModel = require('./models/productModel.js');
+productModel.ensureSeoColumns().catch(err => console.error('❌ Failed to ensure product SEO columns:', err));
+
 const blogModel = require('./models/blogModel.js');
 setInterval(async () => {
     try {

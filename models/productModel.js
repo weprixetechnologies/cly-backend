@@ -1,6 +1,32 @@
 const db = require('../utils/dbconnect');
 const { generateUniqueSlug } = require('./productModel_slug_utils');
 
+const PRODUCT_SEO_COLUMNS = [
+    { name: 'meta_title', definition: 'VARCHAR(255) DEFAULT NULL' },
+    { name: 'meta_description', definition: 'TEXT DEFAULT NULL' },
+    { name: 'canonical_url', definition: 'VARCHAR(500) DEFAULT NULL' },
+    { name: 'schema_markup', definition: 'LONGTEXT DEFAULT NULL' },
+    { name: 'og_code', definition: 'TEXT DEFAULT NULL' }
+];
+
+// Ensure SEO columns exist on the products table
+async function ensureSeoColumns() {
+    for (const col of PRODUCT_SEO_COLUMNS) {
+        try {
+            const [rows] = await db.execute(
+                `SHOW COLUMNS FROM products LIKE ?`,
+                [col.name]
+            );
+            if (rows.length === 0) {
+                await db.execute(`ALTER TABLE products ADD COLUMN ${col.name} ${col.definition}`);
+                console.log(`[productModel] Added column ${col.name} to products table`);
+            }
+        } catch (error) {
+            console.error(`[productModel] Error ensuring column ${col.name}:`, error.message);
+        }
+    }
+}
+
 // Generate unique product ID
 function generateProductID() {
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -61,13 +87,18 @@ async function createProduct(productData) {
             galleryImages,
             inventory,
             isFeatured,
-            seoName
+            seoName,
+            meta_title,
+            meta_description,
+            canonical_url,
+            schema_markup,
+            og_code
         } = productData;
 
         const slug = await generateUniqueSlug(seoName, productName);
 
         const [result] = await db.execute(
-            'INSERT INTO products (\n                productID, productName, productPrice, sku, description, \n                boxQty, minQty, categoryID, categoryName, themeCategory, \n                featuredImages, galleryImages, inventory, isFeatured, seoName, slug\n            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO products (\n                productID, productName, productPrice, sku, description, \n                boxQty, minQty, categoryID, categoryName, themeCategory, \n                featuredImages, galleryImages, inventory, isFeatured, seoName, slug,\n                meta_title, meta_description, canonical_url, schema_markup, og_code\n            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 productID,
                 productName,
@@ -84,7 +115,12 @@ async function createProduct(productData) {
                 inventory,
                 isFeatured ? 1 : 0,
                 seoName || null,
-                slug
+                slug,
+                meta_title || null,
+                meta_description || null,
+                canonical_url || null,
+                schema_markup || null,
+                og_code || null
             ]
         );
 
@@ -280,10 +316,15 @@ async function updateProduct(productID, productData) {
             status,
             isFeatured,
             seoName,
-            slug
+            slug,
+            meta_title,
+            meta_description,
+            canonical_url,
+            schema_markup,
+            og_code
         } = productData;
 
-        let queryStr = 'UPDATE products SET \n                productName = ?, productPrice = ?, sku = ?, description = ?,\n                boxQty = ?, minQty = ?, categoryID = ?, categoryName = ?, themeCategory = ?,\n                featuredImages = ?, galleryImages = ?, inventory = ?, status = ?, isFeatured = ?,\n                seoName = ?, updatedAt = CURRENT_TIMESTAMP';
+        let queryStr = 'UPDATE products SET \n                productName = ?, productPrice = ?, sku = ?, description = ?,\n                boxQty = ?, minQty = ?, categoryID = ?, categoryName = ?, themeCategory = ?,\n                featuredImages = ?, galleryImages = ?, inventory = ?, status = ?, isFeatured = ?,\n                seoName = ?, meta_title = ?, meta_description = ?, canonical_url = ?, schema_markup = ?, og_code = ?, updatedAt = CURRENT_TIMESTAMP';
         
         const queryParams = [
             productName,
@@ -300,7 +341,12 @@ async function updateProduct(productID, productData) {
             inventory,
             status,
             isFeatured ? 1 : 0,
-            seoName || null
+            seoName || null,
+            meta_title || null,
+            meta_description || null,
+            canonical_url || null,
+            schema_markup || null,
+            og_code || null
         ];
 
         if (slug) {
@@ -745,5 +791,6 @@ module.exports = {
     bulkCreateProducts,
     clearCategoryFromProducts,
     getProductStats,
-    getFeaturedProducts
+    getFeaturedProducts,
+    ensureSeoColumns
 };

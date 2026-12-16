@@ -2,6 +2,30 @@ const productModel = require('../models/productModel');
 const categoryService = require('../services/categoryService');
 const { appendLogLines } = require('../utils/errorTallyLogger');
 
+function normalizeCanonicalUrl(value) {
+    if (!value || typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const match = trimmed.match(/href=["']([^"']+)["']/i);
+    return match ? match[1].trim() : trimmed;
+}
+
+function normalizeSchemaMarkup(value) {
+    if (!value || typeof value !== 'string') return { valid: true, value: null };
+    let trimmed = value.trim();
+    if (!trimmed) return { valid: true, value: null };
+    const scriptMatch = trimmed.match(/^<script[^>]*>([\s\S]*?)<\/script>$/i);
+    if (scriptMatch) {
+        trimmed = scriptMatch[1].trim();
+    }
+    try {
+        JSON.parse(trimmed);
+        return { valid: true, value: trimmed };
+    } catch (e) {
+        return { valid: false, error: 'Schema Markup must be valid JSON-LD (with or without <script type="application/ld+json"> wrapper).' };
+    }
+}
+
 // Add new product
 const addProduct = async (req, res) => {
     try {
@@ -19,8 +43,21 @@ const addProduct = async (req, res) => {
             galleryImages,
             inventory,
             isFeatured,
-            seoName
+            seoName,
+            meta_title,
+            meta_description,
+            canonical_url,
+            schema_markup,
+            og_code
         } = req.body;
+
+        const schemaCheck = normalizeSchemaMarkup(schema_markup);
+        if (!schemaCheck.valid) {
+            return res.status(400).json({
+                success: false,
+                message: schemaCheck.error
+            });
+        }
 
         // Validate required fields
         if (!productName || !sku) {
@@ -63,7 +100,12 @@ const addProduct = async (req, res) => {
             galleryImages: galleryImages || [],
             inventory: parseInt(inventory) || 0,
             isFeatured: isFeatured === true || isFeatured === 'true' || isFeatured === 1 || isFeatured === '1',
-            seoName: seoName || ''
+            seoName: seoName || '',
+            meta_title: meta_title ? String(meta_title).trim() : null,
+            meta_description: meta_description ? String(meta_description).trim() : null,
+            canonical_url: normalizeCanonicalUrl(canonical_url),
+            schema_markup: schemaCheck.value,
+            og_code: og_code ? String(og_code).trim() : null
         };
 
         const result = await productModel.createProduct(productData);
@@ -201,8 +243,21 @@ const updateProduct = async (req, res) => {
             status,
             isFeatured,
             seoName,
-            slug
+            slug,
+            meta_title,
+            meta_description,
+            canonical_url,
+            schema_markup,
+            og_code
         } = req.body;
+
+        const schemaCheck = normalizeSchemaMarkup(schema_markup);
+        if (!schemaCheck.valid) {
+            return res.status(400).json({
+                success: false,
+                message: schemaCheck.error
+            });
+        }
 
         // Check if product exists
         const existingProduct = await productModel.getProductById(productID);
@@ -248,7 +303,12 @@ const updateProduct = async (req, res) => {
             status: status || 'active',
             isFeatured: isFeatured === true || isFeatured === 'true' || isFeatured === 1 || isFeatured === '1',
             seoName: seoName || null,
-            slug: slug || null
+            slug: slug || null,
+            meta_title: meta_title ? String(meta_title).trim() : null,
+            meta_description: meta_description ? String(meta_description).trim() : null,
+            canonical_url: normalizeCanonicalUrl(canonical_url),
+            schema_markup: schemaCheck.value,
+            og_code: og_code ? String(og_code).trim() : null
         };
 
         const oldCategoryID = existingProduct.categoryID || null;
