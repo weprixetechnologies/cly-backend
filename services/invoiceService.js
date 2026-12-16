@@ -1,5 +1,4 @@
 const db = require('../utils/dbconnect');
-const puppeteer = require('puppeteer');
 const fs = require('fs');
 const path = require('path');
 const PDFDocument = require('pdfkit');
@@ -29,43 +28,76 @@ class InvoiceService {
         return `INV-${orderID}`;
     }
 
+    _formatDate(value) {
+        if (!value) return '-';
+        const d = new Date(value);
+        return Number.isNaN(d.getTime()) ? '-' : d.toLocaleDateString('en-IN');
+    }
+
+    _formatPdfCurrency(value) {
+        return `Rs. ${Number(value || 0).toFixed(2)}`;
+    }
+
+    async getInvoiceData(orderID) {
+        const orderData = await this.getOrderData(orderID);
+        if (!orderData || orderData.length === 0) {
+            throw new Error('Order not found');
+        }
+
+        const paymentData = await this.getPaymentData(orderID);
+        const firstOrder = orderData[0];
+
+        const itemTotal = orderData.reduce((sum, item) => {
+            const acceptedQty = Number(item.accepted_units || 0);
+            const unitPrice = Number(
+                item.final_price != null
+                    ? item.final_price
+                    : (item.pItemPrice || item.productPrice || 0)
+            );
+            return sum + (acceptedQty * unitPrice);
+        }, 0);
+
+        const shipping = Number(firstOrder.shipping_charge || 0);
+        const balanceDue = itemTotal + shipping;
+        const totalPaid = paymentData.reduce((sum, payment) => sum + Number(payment.paid_amount || 0), 0);
+        const remainingAmount = balanceDue - totalPaid;
+
+        return {
+            orderData: firstOrder,
+            items: orderData,
+            itemTotal,
+            shipping,
+            balanceDue,
+            totalPaid,
+            remainingAmount,
+            paymentData
+        };
+    }
+
     async generateInvoicePDF(orderID) {
         try {
-            // Generate HTML invoice
-            const invoiceHTML = await this.generateInvoiceHTML(orderID);
+            const invoiceData = await this.getInvoiceData(orderID);
+            const invoiceNumber = this._formatInvoiceNumber(orderID);
 
-            // Convert HTML to PDF using Puppeteer
-            const browser = await puppeteer.launch({
-                headless: "new",
-                args: [
-                    "--no-sandbox",
-                    "--disable-setuid-sandbox"
-                ]
+            const doc = new PDFDocument({
+                size: 'A4',
+                margins: { top: 20, right: 15, bottom: 20, left: 15 }
             });
 
-            const page = await browser.newPage();
+            const chunks = [];
 
-            // Set content with HTML
-            await page.setContent(invoiceHTML, {
-                waitUntil: 'networkidle0'
+            return await new Promise((resolve, reject) => {
+                doc.on('data', (chunk) => chunks.push(chunk));
+                doc.on('end', () => resolve(Buffer.concat(chunks)));
+                doc.on('error', (err) => reject(err));
+
+                this.generateInvoicePDFContentNew(doc, {
+                    invoiceNumber,
+                    ...invoiceData
+                });
+
+                doc.end();
             });
-
-            // Generate PDF
-            const pdfBuffer = await page.pdf({
-                format: 'A4',
-                margin: {
-                    top: '20mm',
-                    right: '15mm',
-                    bottom: '20mm',
-                    left: '15mm'
-                },
-                printBackground: true
-            });
-
-            await browser.close();
-
-            // Return PDF buffer
-            return pdfBuffer;
         } catch (error) {
             throw new Error(`PDF generation failed: ${error.message}`);
         }
@@ -186,7 +218,7 @@ class InvoiceService {
         }
 
         // === SUMMARY ===
-        ensureSpace(140);
+        ensureSpace(165);
         this.renderSummary(doc, startX, cursorY, contentWidth, {
             itemTotal,
             shipping,
@@ -255,30 +287,30 @@ class InvoiceService {
         const boxWidth = (width - gap) / 2;
 
         const rows = [
-            ['Invoice No:', this._formatInvoiceNumber(orderData.orderID)],
-            ['Invoice Date:', new Date(orderData.createdAt).toLocaleDateString('en-IN')],
+            ['Invoice No:', String(invoiceNumber || this._formatInvoiceNumber(orderData.orderID))],
+            ['Invoice Date:', this._formatDate(orderData.createdAt)],
             ['Order ID:', `#${orderData.orderID}`],
-            ['Payment Mode:', orderData.paymentMode || '-'],
-            ['Invoice Amount:', `₹${balanceDue.toFixed(2)}`],
-            ['Amount Paid:', `₹${totalPaid.toFixed(2)}`],
-            ['Remaining:', `₹${remainingAmount.toFixed(2)}`]
+            ['Payment Mode:', String(orderData.paymentMode || '-')],
+            ['Invoice Amount:', this._formatPdfCurrency(balanceDue)],
+            ['Amount Paid:', this._formatPdfCurrency(totalPaid)],
+            ['Remaining:', this._formatPdfCurrency(remainingAmount)]
         ];
 
         const customerRows = [
-            ['Customer:', orderData.userName || 'Unknown'],
-            ['UID:', orderData.uid]
+            ['Customer:', String(orderData.userName || 'Unknown')],
+            ['UID:', String(orderData.uid ?? '-')]
         ];
 
         if (orderData.addressName) {
             customerRows.push(
-                ['Name:', orderData.addressName],
-                ['Phone:', orderData.addressPhone || '-'],
-                ['Address:', orderData.addressLine1 || '-']
+                ['Name:', String(orderData.addressName)],
+                ['Phone:', String(orderData.addressPhone || '-')],
+                ['Address:', String(orderData.addressLine1 || '-')]
             );
             if (orderData.addressLine2) {
-                customerRows.push(['', orderData.addressLine2]);
+                customerRows.push(['', String(orderData.addressLine2)]);
             }
-            const location = `${orderData.addressCity || ''}, ${orderData.addressState || ''} ${orderData.addressPincode || ''}`.trim();
+            const location = `${orderData.addressCity || ''}, ${orderData.addressState || ''} ${orderData.addressPincode || ''}`.replace(/^,\s*|\s*-\s*$/g, '').trim();
             if (location) {
                 customerRows.push(['', location]);
             }
@@ -286,7 +318,7 @@ class InvoiceService {
 
         doc.fontSize(10).font('Helvetica');
         const calculateRowHeight = (value, textWidth) => {
-            const h = doc.heightOfString(value || '', { width: textWidth });
+            const h = doc.heightOfString(String(value ?? ''), { width: textWidth });
             return Math.max(16, h + 4);
         };
 
@@ -321,11 +353,11 @@ class InvoiceService {
         rows.forEach(([label, value], idx) => {
             doc.fillColor(this.colors.secondary)
                 .font('Helvetica-Bold')
-                .text(label, x + 15, ly, { width: 90, continued: false });
+                .text(String(label), x + 15, ly, { width: 90, continued: false });
 
             doc.fillColor(this.colors.text)
                 .font('Helvetica')
-                .text(value, x + 110, ly, { width: boxWidth - 125 });
+                .text(String(value ?? ''), x + 110, ly, { width: boxWidth - 125 });
             ly += leftRowHeights[idx];
         });
 
@@ -347,11 +379,11 @@ class InvoiceService {
             if (label) {
                 doc.fillColor(this.colors.secondary)
                     .font('Helvetica-Bold')
-                    .text(label, rx + 15, ry, { width: 70, continued: false });
+                    .text(String(label), rx + 15, ry, { width: 70, continued: false });
             }
             doc.fillColor(this.colors.text)
                 .font('Helvetica')
-                .text(value, rx + 90, ry, { width: boxWidth - 105 });
+                .text(String(value ?? ''), rx + 90, ry, { width: boxWidth - 105 });
             ry += rightRowHeights[idx];
         });
 
@@ -476,12 +508,13 @@ class InvoiceService {
     renderItemsTable(doc, x, y, width, items, ensureSpace) {
         let currentY = y;
 
+        const descWidth = Math.max(180, width - 320);
         const cols = [
             { label: '#', w: 35, align: 'center' },
-            { label: 'Item Description', w: 200, align: 'left' },
-            { label: 'Req Qty', w: 60, align: 'right' },
-            { label: 'Acc Qty', w: 60, align: 'right' },
-            { label: 'Rate', w: 75, align: 'right' },
+            { label: 'Item Description', w: descWidth, align: 'left' },
+            { label: 'Req Qty', w: 55, align: 'right' },
+            { label: 'Acc Qty', w: 55, align: 'right' },
+            { label: 'Rate', w: 80, align: 'right' },
             { label: 'Amount', w: 85, align: 'right' }
         ];
 
@@ -516,6 +549,8 @@ class InvoiceService {
         currentY = renderTableHeader(currentY);
 
         items.forEach((item, idx) => {
+            const reqQty = Number(item.requested_units || item.units || 0);
+            const accQty = Number(item.accepted_units || 0);
             const unitPrice = Number(
                 item.final_price != null
                     ? item.final_price
@@ -523,7 +558,8 @@ class InvoiceService {
             );
             const total = accQty * unitPrice;
 
-            const descText = item.productName || 'Unknown Product';
+            const descText = String(item.productName || 'Unknown Product');
+            doc.fontSize(9).font('Helvetica');
             const descHeight = doc.heightOfString(descText, { width: cols[1].w - 8 });
             const rowHeight = Math.max(26, descHeight + 10);
 
@@ -553,8 +589,8 @@ class InvoiceService {
                 descText,
                 String(reqQty),
                 String(accQty),
-                `₹${unitPrice.toFixed(2)}`,
-                `₹${total.toFixed(2)}`
+                this._formatPdfCurrency(unitPrice),
+                this._formatPdfCurrency(total)
             ];
 
             let colX = x + 8;
@@ -673,11 +709,12 @@ class InvoiceService {
 
         currentY += 25;
 
+        const notesWidth = Math.max(160, width - 325);
         const cols = [
-            { label: 'Date', w: 120, align: 'left' },
+            { label: 'Date', w: 105, align: 'left' },
             { label: 'Amount', w: 110, align: 'right' },
-            { label: 'Notes', w: 180, align: 'left' },
-            { label: 'Admin', w: 105, align: 'left' }
+            { label: 'Notes', w: notesWidth, align: 'left' },
+            { label: 'Admin', w: 100, align: 'left' }
         ];
 
         const renderPaymentHeader = (yPos) => {
@@ -711,12 +748,15 @@ class InvoiceService {
         currentY = renderPaymentHeader(currentY);
 
         payments.forEach((payment, idx) => {
-            if (ensureSpace(28, currentY)) {
+            const notesText = String(payment.notes || '-');
+            doc.fontSize(9).font('Helvetica');
+            const notesHeight = doc.heightOfString(notesText, { width: cols[2].w - 8 });
+            const rowHeight = Math.max(24, notesHeight + 10);
+
+            if (ensureSpace(rowHeight + 4, currentY)) {
                 currentY = doc.page.margins.top;
                 currentY = renderPaymentHeader(currentY);
             }
-
-            const rowHeight = 24;
 
             if (idx % 2 === 0) {
                 doc.fillColor('#fafafa')
@@ -735,10 +775,10 @@ class InvoiceService {
                 .fillColor(this.colors.text);
 
             const values = [
-                new Date(payment.createdAt).toLocaleDateString('en-IN'),
-                `₹${Number(payment.paid_amount).toFixed(2)}`,
-                payment.notes || '-',
-                payment.admin_uid || '-'
+                this._formatDate(payment.createdAt),
+                this._formatPdfCurrency(payment.paid_amount),
+                notesText,
+                String(payment.admin_uid || '-')
             ];
 
             values.forEach((val, i) => {
@@ -784,7 +824,7 @@ class InvoiceService {
                 .fillColor(item.highlight ? this.colors.success : this.colors.text);
 
             doc.text(item.label, summaryX, summaryY, { width: 160 });
-            doc.text(`₹${item.value.toFixed(2)}`, summaryX + 170, summaryY, {
+            doc.text(this._formatPdfCurrency(item.value), summaryX + 170, summaryY, {
                 width: 110,
                 align: 'right'
             });
@@ -886,43 +926,13 @@ class InvoiceService {
 
     async generateInvoiceHTML(orderID) {
         try {
-            const orderData = await this.getOrderData(orderID);
-            if (!orderData || orderData.length === 0) {
-                throw new Error('Order not found');
-            }
-
-            const paymentData = await this.getPaymentData(orderID);
-            const firstOrder = orderData[0];
+            const invoiceData = await this.getInvoiceData(orderID);
             const invoiceNumber = `INV-${orderID}-${Date.now()}`;
 
-            const itemTotal = orderData.reduce((sum, item) => {
-                const acceptedQty = Number(item.accepted_units || 0);
-                const unitPrice = Number(
-                    item.final_price != null
-                        ? item.final_price
-                        : (item.pItemPrice || item.productPrice || 0)
-                );
-                return sum + (acceptedQty * unitPrice);
-            }, 0);
-
-            const shipping = Number(firstOrder.shipping_charge || 0);
-            const balanceDue = itemTotal + shipping;
-            const totalPaid = paymentData.reduce((sum, payment) => sum + Number(payment.paid_amount || 0), 0);
-            const remainingAmount = balanceDue - totalPaid;
-
-            const html = this.generateInvoiceHTMLTemplate({
+            return this.generateInvoiceHTMLTemplate({
                 invoiceNumber,
-                orderData: firstOrder,
-                items: orderData,
-                itemTotal,
-                shipping,
-                balanceDue,
-                totalPaid,
-                remainingAmount,
-                paymentData
+                ...invoiceData
             });
-
-            return html;
         } catch (error) {
             throw new Error(`Invoice generation failed: ${error.message}`);
         }

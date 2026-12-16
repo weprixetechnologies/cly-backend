@@ -43,12 +43,14 @@ const downloadInvoice = async (req, res) => {
             });
         }
 
-        // Generate PDF using HTML to PDF conversion
-        const pdfBuffer = await invoiceService.generateInvoicePDF(orderID);
+        // Generate PDF using PDFKit
+        const rawPdf = await invoiceService.generateInvoicePDF(orderID);
+        const pdfBuffer = Buffer.isBuffer(rawPdf) ? rawPdf : Buffer.from(rawPdf);
 
         // Set headers for PDF response
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', `attachment; filename="invoice-${orderID}.pdf"`);
+        res.setHeader('Content-Length', pdfBuffer.length);
 
         // Send PDF buffer
         res.send(pdfBuffer);
