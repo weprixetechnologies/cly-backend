@@ -9,9 +9,9 @@ async function runPasswordResetMigration() {
         // Database connection
         connection = await mysql.createConnection({
             host: '72.60.219.181',
-            user: 'root',
-            password: 'rseditz@222',
-            database: 'cly'
+            user: 'adminuser',
+            password: 'Vishal@13241',
+            database: 'clydb'
         });
 
         console.log('Connected to database successfully');

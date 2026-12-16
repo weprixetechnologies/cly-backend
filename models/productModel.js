@@ -11,19 +11,23 @@ const PRODUCT_SEO_COLUMNS = [
 
 // Ensure SEO columns exist on the products table
 async function ensureSeoColumns() {
-    for (const col of PRODUCT_SEO_COLUMNS) {
-        try {
-            const [rows] = await db.execute(
-                `SHOW COLUMNS FROM products LIKE ?`,
-                [col.name]
-            );
-            if (rows.length === 0) {
-                await db.execute(`ALTER TABLE products ADD COLUMN ${col.name} ${col.definition}`);
+    try {
+        const [existingCols] = await db.execute(
+            `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products'`
+        );
+        const existingSet = new Set(existingCols.map((row) => row.COLUMN_NAME));
+
+        for (const col of PRODUCT_SEO_COLUMNS) {
+            if (existingSet.has(col.name)) continue;
+            try {
+                await db.query(`ALTER TABLE products ADD COLUMN ${col.name} ${col.definition}`);
                 console.log(`[productModel] Added column ${col.name} to products table`);
+            } catch (error) {
+                console.error(`[productModel] Error adding column ${col.name}:`, error.message);
             }
-        } catch (error) {
-            console.error(`[productModel] Error ensuring column ${col.name}:`, error.message);
         }
+    } catch (error) {
+        console.error('[productModel] Error checking SEO columns:', error.message);
     }
 }
 
