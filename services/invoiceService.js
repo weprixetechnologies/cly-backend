@@ -535,14 +535,15 @@ class InvoiceService {
     renderItemsTable(doc, x, y, width, items, ensureSpace) {
         let currentY = y;
 
-        const descWidth = Math.max(180, width - 320);
+        const descWidth = Math.max(130, width - 365);
         const cols = [
-            { label: '#', w: 35, align: 'center' },
+            { label: '#', w: 30, align: 'center' },
+            { label: 'SKU', w: 75, align: 'left' },
             { label: 'Item Description', w: descWidth, align: 'left' },
-            { label: 'Req Qty', w: 55, align: 'right' },
-            { label: 'Acc Qty', w: 55, align: 'right' },
-            { label: 'Rate', w: 80, align: 'right' },
-            { label: 'Amount', w: 85, align: 'right' }
+            { label: 'Req Qty', w: 50, align: 'right' },
+            { label: 'Acc Qty', w: 50, align: 'right' },
+            { label: 'Rate', w: 75, align: 'right' },
+            { label: 'Amount', w: 80, align: 'right' }
         ];
 
         const renderTableHeader = (yPos) => {
@@ -585,10 +586,12 @@ class InvoiceService {
             );
             const total = accQty * unitPrice;
 
+            const skuText = this._sanitizePdfText(item.sku, '-');
             const descText = this._sanitizePdfText(item.productName, 'Unknown Product');
             doc.fontSize(9).font('Helvetica');
-            const descHeight = doc.heightOfString(descText, { width: cols[1].w - 8 });
-            const rowHeight = Math.max(26, descHeight + 10);
+            const skuHeight = doc.heightOfString(skuText, { width: cols[1].w - 8 });
+            const descHeight = doc.heightOfString(descText, { width: cols[2].w - 8 });
+            const rowHeight = Math.max(26, skuHeight + 10, descHeight + 10);
 
             if (ensureSpace(rowHeight, currentY)) {
                 currentY = doc.page.margins.top;
@@ -613,6 +616,7 @@ class InvoiceService {
 
             const values = [
                 String(idx + 1),
+                skuText,
                 descText,
                 String(reqQty),
                 String(accQty),
@@ -1151,6 +1155,7 @@ class InvoiceService {
             <thead>
                 <tr>
                     <th>SR No</th>
+                    <th>SKU</th>
                     <th>Item & Description</th>
                     <th class="number">Requested Qty</th>
                     <th class="number">Accepted Qty</th>
@@ -1172,6 +1177,7 @@ class InvoiceService {
             return `
                         <tr>
                             <td>${index + 1}</td>
+                            <td>${item.sku || '-'}</td>
                             <td>${item.productName || 'Unknown Product'}</td>
                             <td class="number">${requestedQty}</td>
                             <td class="number">${acceptedQty}</td>
