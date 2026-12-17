@@ -38,6 +38,29 @@ class InvoiceService {
         return `Rs. ${Number(value || 0).toFixed(2)}`;
     }
 
+    /**
+     * Sanitize text for PDFKit's built-in WinAnsi (Helvetica) fonts.
+     * Control characters like tab (\t / 0x09) and non-WinAnsi Unicode glyphs
+     * corrupt glyph encoding in PDFKit standard Type1 fonts.
+     */
+    _sanitizePdfText(value, fallback = '') {
+        if (value === undefined || value === null) return fallback;
+        const cleaned = String(value)
+            .replace(/\u20B9/g, 'Rs. ')
+            .replace(/[\u2018\u2019\u201A]/g, "'")
+            .replace(/[\u201C\u201D\u201E]/g, '"')
+            .replace(/[\u2013\u2014]/g, '-')
+            .replace(/\u2026/g, '...')
+            .replace(/\u2022/g, '*')
+            .replace(/\u00A0/g, ' ')
+            .replace(/[\u200B-\u200D\uFEFF]/g, '')
+            .replace(/[\u0000-\u001F\u007F-\u009F]+/g, ' ')
+            .replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ')
+            .replace(/ {2,}/g, ' ')
+            .trim();
+        return cleaned || fallback;
+    }
+
     async getInvoiceData(orderID) {
         const orderData = await this.getOrderData(orderID);
         if (!orderData || orderData.length === 0) {
@@ -287,30 +310,32 @@ class InvoiceService {
         const boxWidth = (width - gap) / 2;
 
         const rows = [
-            ['Invoice No:', String(invoiceNumber || this._formatInvoiceNumber(orderData.orderID))],
+            ['Invoice No:', this._sanitizePdfText(invoiceNumber || this._formatInvoiceNumber(orderData.orderID), '-')],
             ['Invoice Date:', this._formatDate(orderData.createdAt)],
-            ['Order ID:', `#${orderData.orderID}`],
-            ['Payment Mode:', String(orderData.paymentMode || '-')],
+            ['Order ID:', this._sanitizePdfText(`#${orderData.orderID}`, '-')],
+            ['Payment Mode:', this._sanitizePdfText(orderData.paymentMode, '-')],
             ['Invoice Amount:', this._formatPdfCurrency(balanceDue)],
             ['Amount Paid:', this._formatPdfCurrency(totalPaid)],
             ['Remaining:', this._formatPdfCurrency(remainingAmount)]
         ];
 
         const customerRows = [
-            ['Customer:', String(orderData.userName || 'Unknown')],
-            ['UID:', String(orderData.uid ?? '-')]
+            ['Customer:', this._sanitizePdfText(orderData.userName, 'Unknown')],
+            ['UID:', this._sanitizePdfText(orderData.uid, '-')]
         ];
 
         if (orderData.addressName) {
             customerRows.push(
-                ['Name:', String(orderData.addressName)],
-                ['Phone:', String(orderData.addressPhone || '-')],
-                ['Address:', String(orderData.addressLine1 || '-')]
+                ['Name:', this._sanitizePdfText(orderData.addressName, '-')],
+                ['Phone:', this._sanitizePdfText(orderData.addressPhone, '-')],
+                ['Address:', this._sanitizePdfText(orderData.addressLine1, '-')]
             );
             if (orderData.addressLine2) {
-                customerRows.push(['', String(orderData.addressLine2)]);
+                customerRows.push(['', this._sanitizePdfText(orderData.addressLine2)]);
             }
-            const location = `${orderData.addressCity || ''}, ${orderData.addressState || ''} ${orderData.addressPincode || ''}`.replace(/^,\s*|\s*-\s*$/g, '').trim();
+            const location = this._sanitizePdfText(
+                `${orderData.addressCity || ''}, ${orderData.addressState || ''} ${orderData.addressPincode || ''}`.replace(/^,\s*|\s*-\s*$/g, '')
+            );
             if (location) {
                 customerRows.push(['', location]);
             }
@@ -400,30 +425,32 @@ class InvoiceService {
         const boxWidth = (width - gap) / 2;
 
         const senderRows = [
-            ['Name:', sender.name || this.companyInfo.name || '-'],
-            ['Contact:', sender.contact || '-'],
-            ['Address:', sender.addressLine1 || (this.companyInfo.address.line1 || '-')],
+            ['Name:', this._sanitizePdfText(sender.name || this.companyInfo.name, '-')],
+            ['Contact:', this._sanitizePdfText(sender.contact, '-')],
+            ['Address:', this._sanitizePdfText(sender.addressLine1 || this.companyInfo.address.line1, '-')],
         ];
 
         if (sender.addressLine2) {
-            senderRows.push(['', sender.addressLine2]);
+            senderRows.push(['', this._sanitizePdfText(sender.addressLine2)]);
         }
 
         const customerRows = [
-            ['Customer:', orderData.userName || 'Unknown'],
-            ['UID:', orderData.uid]
+            ['Customer:', this._sanitizePdfText(orderData.userName, 'Unknown')],
+            ['UID:', this._sanitizePdfText(orderData.uid, '-')]
         ];
 
         if (orderData.addressName) {
             customerRows.push(
-                ['Name:', orderData.addressName],
-                ['Phone:', orderData.addressPhone || '-'],
-                ['Address:', orderData.addressLine1 || '-']
+                ['Name:', this._sanitizePdfText(orderData.addressName, '-')],
+                ['Phone:', this._sanitizePdfText(orderData.addressPhone, '-')],
+                ['Address:', this._sanitizePdfText(orderData.addressLine1, '-')]
             );
             if (orderData.addressLine2) {
-                customerRows.push(['', orderData.addressLine2]);
+                customerRows.push(['', this._sanitizePdfText(orderData.addressLine2)]);
             }
-            const location = `${orderData.addressCity || ''}, ${orderData.addressState || ''} ${orderData.addressPincode || ''}`.trim();
+            const location = this._sanitizePdfText(
+                `${orderData.addressCity || ''}, ${orderData.addressState || ''} ${orderData.addressPincode || ''}`.replace(/^,\s*|\s*-\s*$/g, '')
+            );
             if (location) {
                 customerRows.push(['', location]);
             }
@@ -431,7 +458,7 @@ class InvoiceService {
 
         doc.fontSize(10).font('Helvetica');
         const calculateRowHeight = (value, textWidth) => {
-            const h = doc.heightOfString(value || '', { width: textWidth });
+            const h = doc.heightOfString(String(value ?? ''), { width: textWidth });
             return Math.max(16, h + 4);
         };
 
@@ -471,7 +498,7 @@ class InvoiceService {
             }
             doc.fillColor(this.colors.text)
                 .font('Helvetica')
-                .text(value, x + 90, ly, { width: boxWidth - 105 });
+                .text(String(value ?? ''), x + 90, ly, { width: boxWidth - 105 });
             ly += leftRowHeights[idx];
         });
 
@@ -497,7 +524,7 @@ class InvoiceService {
             }
             doc.fillColor(this.colors.text)
                 .font('Helvetica')
-                .text(value, rx + 90, ry, { width: boxWidth - 105 });
+                .text(String(value ?? ''), rx + 90, ry, { width: boxWidth - 105 });
             ry += rightRowHeights[idx];
         });
 
@@ -558,7 +585,7 @@ class InvoiceService {
             );
             const total = accQty * unitPrice;
 
-            const descText = String(item.productName || 'Unknown Product');
+            const descText = this._sanitizePdfText(item.productName, 'Unknown Product');
             doc.fontSize(9).font('Helvetica');
             const descHeight = doc.heightOfString(descText, { width: cols[1].w - 8 });
             const rowHeight = Math.max(26, descHeight + 10);
@@ -652,8 +679,9 @@ class InvoiceService {
 
         items.forEach((item, idx) => {
             const accQty = Number(item.accepted_units || 0);
-            const descText = item.productName || 'Unknown Product';
-            
+            const descText = this._sanitizePdfText(item.productName, 'Unknown Product');
+
+            doc.fontSize(9).font('Helvetica');
             const descHeight = doc.heightOfString(descText, { width: cols[1].w - 8 });
             const rowHeight = Math.max(26, descHeight + 10);
 
@@ -748,7 +776,7 @@ class InvoiceService {
         currentY = renderPaymentHeader(currentY);
 
         payments.forEach((payment, idx) => {
-            const notesText = String(payment.notes || '-');
+            const notesText = this._sanitizePdfText(payment.notes, '-');
             doc.fontSize(9).font('Helvetica');
             const notesHeight = doc.heightOfString(notesText, { width: cols[2].w - 8 });
             const rowHeight = Math.max(24, notesHeight + 10);
@@ -778,7 +806,7 @@ class InvoiceService {
                 this._formatDate(payment.createdAt),
                 this._formatPdfCurrency(payment.paid_amount),
                 notesText,
-                String(payment.admin_uid || '-')
+                this._sanitizePdfText(payment.admin_uid, '-')
             ];
 
             values.forEach((val, i) => {
