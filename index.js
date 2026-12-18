@@ -120,6 +120,9 @@ leadModel.ensureTable().catch(err => console.error('❌ Failed to create leads t
 const productModel = require('./models/productModel.js');
 productModel.ensureSeoColumns().catch(err => console.error('❌ Failed to ensure product SEO columns:', err));
 
+const categoryModel = require('./models/categoryModel.js');
+categoryModel.ensureSeoColumns().catch(err => console.error('❌ Failed to ensure category SEO columns:', err));
+
 const blogModel = require('./models/blogModel.js');
 setInterval(async () => {
     try {

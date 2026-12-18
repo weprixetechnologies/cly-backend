@@ -1,30 +1,7 @@
 const productModel = require('../models/productModel');
 const categoryService = require('../services/categoryService');
 const { appendLogLines } = require('../utils/errorTallyLogger');
-
-function normalizeCanonicalUrl(value) {
-    if (!value || typeof value !== 'string') return null;
-    const trimmed = value.trim();
-    if (!trimmed) return null;
-    const match = trimmed.match(/href=["']([^"']+)["']/i);
-    return match ? match[1].trim() : trimmed;
-}
-
-function normalizeSchemaMarkup(value) {
-    if (!value || typeof value !== 'string') return { valid: true, value: null };
-    let trimmed = value.trim();
-    if (!trimmed) return { valid: true, value: null };
-    const scriptMatch = trimmed.match(/^<script[^>]*>([\s\S]*?)<\/script>$/i);
-    if (scriptMatch) {
-        trimmed = scriptMatch[1].trim();
-    }
-    try {
-        JSON.parse(trimmed);
-        return { valid: true, value: trimmed };
-    } catch (e) {
-        return { valid: false, error: 'Schema Markup must be valid JSON-LD (with or without <script type="application/ld+json"> wrapper).' };
-    }
-}
+const { normalizeCanonicalUrl, normalizeSchemaMarkup } = require('../utils/seoUtils');
 
 // Add new product
 const addProduct = async (req, res) => {

@@ -1,6 +1,36 @@
 const db = require('../utils/dbconnect');
 const slugify = require('../utils/slugify');
 
+const CATEGORY_SEO_COLUMNS = [
+    { name: 'meta_title', definition: 'VARCHAR(255) DEFAULT NULL' },
+    { name: 'meta_description', definition: 'TEXT DEFAULT NULL' },
+    { name: 'canonical_url', definition: 'VARCHAR(500) DEFAULT NULL' },
+    { name: 'schema_markup', definition: 'LONGTEXT DEFAULT NULL' },
+    { name: 'og_code', definition: 'TEXT DEFAULT NULL' }
+];
+
+// Ensure SEO columns exist on the categories table
+async function ensureSeoColumns() {
+    try {
+        const [existingCols] = await db.execute(
+            `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'categories'`
+        );
+        const existingSet = new Set(existingCols.map((row) => row.COLUMN_NAME));
+
+        for (const col of CATEGORY_SEO_COLUMNS) {
+            if (existingSet.has(col.name)) continue;
+            try {
+                await db.query(`ALTER TABLE categories ADD COLUMN ${col.name} ${col.definition}`);
+                console.log(`[categoryModel] Added column ${col.name} to categories table`);
+            } catch (error) {
+                console.error(`[categoryModel] Error adding column ${col.name}:`, error.message);
+            }
+        }
+    } catch (error) {
+        console.error('[categoryModel] Error checking SEO columns:', error.message);
+    }
+}
+
 // Check if category name exists
 async function checkCategoryNameExists(categoryName, excludeId = null) {
     try {
@@ -59,12 +89,34 @@ async function generateUniqueCategorySlug(nameOrSlug, excludeId = null) {
 // Create new category
 async function createCategory(categoryData, connection = null) {
     try {
-        const { categoryID, categoryName, image, productCount, slug } = categoryData;
+        const {
+            categoryID,
+            categoryName,
+            image,
+            productCount,
+            slug,
+            meta_title,
+            meta_description,
+            canonical_url,
+            schema_markup,
+            og_code
+        } = categoryData;
         const finalSlug = slug || await generateUniqueCategorySlug(categoryName);
 
-        const query = `INSERT INTO categories (categoryID, categoryName, slug, image, productCount, createdAt) 
-                       VALUES (?, ?, ?, ?, ?, NOW())`;
-        const values = [categoryID, categoryName, finalSlug, image || null, productCount || 0];
+        const query = `INSERT INTO categories (categoryID, categoryName, slug, image, productCount, meta_title, meta_description, canonical_url, schema_markup, og_code, createdAt) 
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`;
+        const values = [
+            categoryID,
+            categoryName,
+            finalSlug,
+            image || null,
+            productCount || 0,
+            meta_title || null,
+            meta_description || null,
+            canonical_url || null,
+            schema_markup || null,
+            og_code || null
+        ];
 
         let result;
         if (connection) {
@@ -79,6 +131,11 @@ async function createCategory(categoryData, connection = null) {
             slug: finalSlug,
             image,
             productCount: productCount || 0,
+            meta_title: meta_title || null,
+            meta_description: meta_description || null,
+            canonical_url: canonical_url || null,
+            schema_markup: schema_markup || null,
+            og_code: og_code || null,
             createdAt: new Date()
         };
     } catch (error) {
@@ -111,7 +168,17 @@ async function getCategoryById(identifier) {
 // Update category
 async function updateCategory(categoryID, updateData, connection = null) {
     try {
-        const allowedFields = ['categoryName', 'slug', 'image', 'productCount'];
+        const allowedFields = [
+            'categoryName',
+            'slug',
+            'image',
+            'productCount',
+            'meta_title',
+            'meta_description',
+            'canonical_url',
+            'schema_markup',
+            'og_code'
+        ];
         const updateFields = [];
         const values = [];
 
@@ -168,6 +235,7 @@ async function updateProductCount(categoryID, increment = true) {
 }
 
 module.exports = {
+    ensureSeoColumns,
     createCategory,
     getAllCategories,
     getCategoryById,

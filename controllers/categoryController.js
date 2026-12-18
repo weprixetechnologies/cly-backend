@@ -1,5 +1,6 @@
 const categoryService = require('../services/categoryService');
 const productModel = require('../models/productModel');
+const { extractSeoPayload } = require('../utils/seoUtils');
 
 // Get all categories
 const getAllCategories = async (req, res) => {
@@ -59,10 +60,19 @@ const createCategory = async (req, res) => {
             });
         }
 
+        const seoResult = extractSeoPayload(req.body, { partial: false });
+        if (!seoResult.valid) {
+            return res.status(400).json({
+                success: false,
+                message: seoResult.error
+            });
+        }
+
         const categoryData = {
             categoryName: categoryName.trim(),
             slug: slug ? slug.trim() : null,
-            image: image || null
+            image: image || null,
+            ...seoResult.data
         };
 
         const category = await categoryService.createCategory(categoryData);
@@ -93,10 +103,19 @@ const createCategory = async (req, res) => {
 const updateCategory = async (req, res) => {
     try {
         const { categoryID } = req.params;
-        const updateData = req.body;
+        const updateData = { ...req.body };
+
+        const seoResult = extractSeoPayload(req.body, { partial: true });
+        if (!seoResult.valid) {
+            return res.status(400).json({
+                success: false,
+                message: seoResult.error
+            });
+        }
+        Object.assign(updateData, seoResult.data);
 
         // Validate category name if provided
-        if (updateData.categoryName && updateData.categoryName.trim() === '') {
+        if (updateData.categoryName !== undefined && String(updateData.categoryName).trim() === '') {
             return res.status(400).json({
                 success: false,
                 message: 'Category name cannot be empty'
