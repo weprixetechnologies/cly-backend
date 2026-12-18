@@ -48,7 +48,7 @@ app.use(cors({
         if (allowedOrigins.indexOf(origin) !== -1 || process.env.NODE_ENV === 'development') {
             return callback(null, true);
         } else {
-            return callback(new Error('CORS policy: Access denied for this origin.'));
+            return callback(new Error('CORS policy: Access denied for this origin.', origin));
         }
     },
     credentials: true
