@@ -225,6 +225,8 @@ async function getPublicPosts(filters = {}) {
     const { category_slug, tag_slug, search, page = 1, limit = 10, exclude_id } = filters;
     const offset = (page - 1) * limit;
 
+    const now = new Date();
+
     // Public view only returns published posts with publication date <= now
     let query = `
         SELECT DISTINCT p.id, p.title, p.slug, p.excerpt, p.cover_image_url, p.cover_image_alt, p.published_at, p.reading_time_min, p.is_featured, p.view_count,
@@ -234,9 +236,9 @@ async function getPublicPosts(filters = {}) {
         LEFT JOIN users u ON p.author_id = u.uid
         LEFT JOIN blog_post_tags pt ON p.id = pt.post_id
         LEFT JOIN blog_tags t ON pt.tag_id = t.id
-        WHERE p.status = 'published' AND p.published_at <= NOW()
+        WHERE p.status = 'published' AND p.published_at <= ?
     `;
-    const params = [];
+    const params = [now];
 
     if (exclude_id) {
         query += ' AND p.id != ?';
@@ -412,13 +414,15 @@ async function getPostTags(postId) {
 }
 
 async function getRelatedPosts(postId, categoryId, limit = 3) {
+    const now = new Date();
+
     // 1. Try fetching from the same category
     let [rows] = await db.query(`
         SELECT id, title, slug, excerpt, cover_image_url, cover_image_alt, published_at, reading_time_min
         FROM blog_posts
-        WHERE status = 'published' AND published_at <= NOW() AND category_id = ? AND id != ?
+        WHERE status = 'published' AND published_at <= ? AND category_id = ? AND id != ?
         ORDER BY published_at DESC LIMIT ?
-    `, [categoryId, postId, limit]);
+    `, [now, categoryId, postId, limit]);
 
     // 2. Fallback: fetch general latest posts if not enough category matches
     if (rows.length < limit) {
@@ -427,9 +431,9 @@ async function getRelatedPosts(postId, categoryId, limit = 3) {
         const [fallbackRows] = await db.query(`
             SELECT id, title, slug, excerpt, cover_image_url, cover_image_alt, published_at, reading_time_min
             FROM blog_posts
-            WHERE status = 'published' AND published_at <= NOW() AND id NOT IN (?)
+            WHERE status = 'published' AND published_at <= ? AND id NOT IN (?)
             ORDER BY published_at DESC LIMIT ?
-        `, [excludeIds, needed]);
+        `, [now, excludeIds, needed]);
         rows = [...rows, ...fallbackRows];
     }
     return rows;
@@ -441,9 +445,9 @@ async function getSitemapData() {
     const [rows] = await db.query(`
         SELECT slug, updatedAt as lastmod
         FROM blog_posts
-        WHERE status = 'published' AND published_at <= NOW()
+        WHERE status = 'published' AND published_at <= ?
         ORDER BY updatedAt DESC
-    `);
+    `, [new Date()]);
     return rows;
 }
 
@@ -452,18 +456,19 @@ async function getRSSFeedData() {
         SELECT p.title, p.slug, p.excerpt, p.published_at, u.name as authorName
         FROM blog_posts p
         LEFT JOIN users u ON p.author_id = u.uid
-        WHERE p.status = 'published' AND p.published_at <= NOW()
+        WHERE p.status = 'published' AND p.published_at <= ?
         ORDER BY p.published_at DESC LIMIT 20
-    `);
+    `, [new Date()]);
     return rows;
 }
 
 async function publishScheduledPosts() {
+    const now = new Date();
     const [result] = await db.query(`
         UPDATE blog_posts
-        SET status = 'published', published_at = NOW(), scheduled_for = NULL
-        WHERE status = 'scheduled' AND scheduled_for <= NOW()
-    `);
+        SET status = 'published', published_at = ?, scheduled_for = NULL
+        WHERE status = 'scheduled' AND scheduled_for <= ?
+    `, [now, now]);
     if (result.affectedRows > 0) {
         console.log(`⏰ [Background Publisher] Automatically published ${result.affectedRows} scheduled blog post(s).`);
     }
